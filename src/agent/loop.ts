@@ -1,12 +1,12 @@
 import type { Content, Part } from '@google/genai';
 import type { LoopHooks, LoopResult, ModelClient, ToolTrace } from './messages.js';
 import { extractFunctionCalls, textFromContent } from './messages.js';
-import type { ToolRegistry } from '../tools/registry.js';
+import type { ToolExecutor } from '../tools/confirm.js';
 
 export interface RunLoopOptions extends LoopHooks {
   contents: Content[];
   model: ModelClient;
-  tools: ToolRegistry;
+  tools: ToolExecutor;
   systemInstruction?: string;
   maxSteps?: number;
 }

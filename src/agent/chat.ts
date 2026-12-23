@@ -4,9 +4,14 @@ import { Readable, Writable } from 'node:stream';
 import { stdin, stdout, stderr } from 'node:process';
 import type { Content } from '@google/genai';
 
+export interface ChatUi {
+  /** Mostra a ação e espera um "sim". Sem terminal interativo não há a quem perguntar: a resposta é não. */
+  confirm: (question: string) => Promise<boolean>;
+}
+
 export interface RunChatOptions {
   contents: Content[];
-  respond: () => Promise<string>;
+  respond: (ui: ChatUi) => Promise<string>;
   input?: Readable;
   output?: Writable;
   errorOutput?: Writable;
@@ -44,12 +49,18 @@ async function runPiped(
   errorOutput: Writable,
 ): Promise<void> {
   const text = await readAll(input);
+  const ui: ChatUi = {
+    confirm: async (question) => {
+      writeLine(errorOutput, `${question}\nNão confirmado: esta ação só é feita no chat interativo.`);
+      return false;
+    },
+  };
 
   for (const query of messagesFromStdin(text)) {
     if (isExitCommand(query)) return;
     writeLine(output, `Você: ${query}`);
     try {
-      writeLine(output, `Secretaria: ${await ask(options, query)}`);
+      writeLine(output, `Secretaria: ${await ask(options, query, ui)}`);
     } catch (error) {
       const message = errorText(error);
       writeLine(errorOutput, message);
@@ -65,6 +76,9 @@ async function runInteractive(
   errorOutput: Writable,
 ): Promise<void> {
   const rl = readline.createInterface({ input, output, terminal: true });
+  const ui: ChatUi = {
+    confirm: async (question) => isYes(await rl.question(`${question}\nConfirma? (s/N) `)),
+  };
   writeLine(output, 'Secretaria virtual. Digite uma mensagem. Para encerrar, escreva sair ou use Ctrl+C.');
 
   try {
@@ -81,7 +95,7 @@ async function runInteractive(
       if (isExitCommand(query)) break;
 
       try {
-        writeLine(output, `Secretaria: ${await ask(options, query)}`);
+        writeLine(output, `Secretaria: ${await ask(options, query, ui)}`);
       } catch (error) {
         writeLine(errorOutput, errorText(error));
       }
@@ -91,11 +105,11 @@ async function runInteractive(
   }
 }
 
-async function ask(options: RunChatOptions, query: string): Promise<string> {
+async function ask(options: RunChatOptions, query: string, ui: ChatUi): Promise<string> {
   const before = options.contents.length;
   options.contents.push({ role: 'user', parts: [{ text: query }] });
   try {
-    return await options.respond();
+    return await options.respond(ui);
   } catch (error) {
     if (options.contents.length === before + 1) options.contents.pop();
     throw error;
@@ -117,6 +131,10 @@ function isInteractive(input: Readable): boolean {
 function isExitCommand(query: string): boolean {
   const normalized = query.toLowerCase();
   return normalized === 'sair' || normalized === 'exit';
+}
+
+export function isYes(answer: string): boolean {
+  return /^s(im)?$/i.test(answer.trim());
 }
 
 function isClosedInput(message: string): boolean {
