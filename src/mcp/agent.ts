@@ -5,12 +5,13 @@ import type { Content } from '@google/genai';
 import { mcpToTool } from '@google/genai';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { loadConfig, requireGeminiApiKey } from '../config.js';
+import { loadConfig, requireGeminiApiKey, type EmailMode } from '../config.js';
 import { ReportedChatError, runChat } from '../agent/chat.js';
 import { armForcedExit, writeFailure } from '../agent/failure.js';
 import { createGeminiClient, generateContentWithRetry } from '../agent/gemini.js';
 import { recordModelTurn, textFromContent } from '../agent/messages.js';
 import { SYSTEM_PROMPT } from '../agent/prompt.js';
+import { withConfirmation, type Confirm } from '../tools/confirm.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,6 +55,9 @@ async function main(): Promise<void> {
   const client = new Client({ name: 'secretaria-client', version: '1.0.0' });
   await client.connect(transport);
 
+  let confirm: Confirm = async () => false;
+  confirmToolCalls(client, { emailMode: config.emailMode, confirm: () => confirm });
+
   const ai = createGeminiClient(apiKey);
   const contents: Content[] = [];
   console.log('Ferramentas carregadas do servidor MCP local.');
@@ -61,7 +65,8 @@ async function main(): Promise<void> {
   try {
     await runChat({
       contents,
-      respond: async () => {
+      respond: async (ui) => {
+        confirm = ui.confirm;
         const response = await generateContentWithRetry(ai, {
           model: config.model,
           ...(config.fallbackModel ? { fallbackModel: config.fallbackModel } : {}),
@@ -90,6 +95,32 @@ async function main(): Promise<void> {
     await client.close().catch(() => undefined);
     stopChild(childPid);
   }
+}
+
+/** O mcpToTool chama as ferramentas sozinho, por client.callTool. É ali que a confirmação precisa entrar. */
+export function confirmToolCalls(
+  client: Pick<Client, 'callTool'>,
+  options: { emailMode: EmailMode; confirm: () => Confirm },
+): void {
+  const callTool = client.callTool.bind(client);
+  const seen = new Map<string, string>();
+  client.callTool = async (params, ...rest) => {
+    let result: Awaited<ReturnType<Client['callTool']>> | undefined;
+    const guarded = withConfirmation(
+      {
+        execute: async () => {
+          result = await callTool(params, ...rest);
+          return { ok: true, data: result };
+        },
+      },
+      options,
+      seen,
+    );
+    const outcome = await guarded.execute(params.name, params.arguments);
+    if (result) return result;
+    const text = JSON.stringify({ error: outcome.ok ? '' : outcome.error });
+    return { content: [{ type: 'text', text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
+  };
 }
 
 function stopChild(pid: number | null): void {

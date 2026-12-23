@@ -329,6 +329,7 @@ Os testes cobrem o loop (resposta direta, uma chamada, chamadas encadeadas, vár
 
 - A cota gratuita do Gemini é finita. Um 503, ou um 429 de pico, dispara novas tentativas e, se você configurou, o modelo reserva. Cota diária esgotada (`RESOURCE_EXHAUSTED`) para na hora, com uma mensagem no stderr e saída com erro. Não cadastre cartão por causa disso.
 - O token e o JSON do cliente OAuth autorizam sua agenda. Não os commite e não os cole no chat.
+- Enviar e-mail no modo `gmail` e apagar evento pedem um "s" no terminal, com o destinatário e o texto na tela. O motivo: o modelo lê e-mails e convites escritos por qualquer pessoa, e um texto malicioso pode tentar dar ordens a ele. Sem terminal interativo (`echo ... | npm run dev`) essas duas ações não são feitas. No servidor MCP usado por outro programa (n8n, por exemplo), quem precisa confirmar é esse programa: as ferramentas vão marcadas com `destructiveHint`.
 - `createEvent` e `updateEvent` não mandam convite do Calendar. O aviso a convidados é uma ação separada, e no dry-run ela só aparece no terminal.
 - O aplicativo OAuth fica em modo de teste, restrito aos usuários que você cadastrou.
 - O servidor stdio não abre porta. O HTTP só escuta em `127.0.0.1` se `MCP_HOST` não mudar. Fora do localhost, `MCP_AUTH_TOKEN` é obrigatório. `GET /health` não pede o token. O caminho `/mcp` pede, quando o token existe.

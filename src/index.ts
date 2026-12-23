@@ -5,6 +5,7 @@ import { loadConfig, requireGeminiApiKey } from './config.js';
 import { stdoutLogger } from './log.js';
 import { createAuthProvider } from './google/auth.js';
 import { createRuntimeTools } from './tools/build.js';
+import { withConfirmation, type Confirm } from './tools/confirm.js';
 import { createGeminiModel } from './agent/gemini.js';
 import { runReactLoop } from './agent/loop.js';
 import { SYSTEM_PROMPT } from './agent/prompt.js';
@@ -39,14 +40,17 @@ async function main(): Promise<void> {
     tools: tools.declarations(),
   });
   const contents: Content[] = [];
+  let confirm: Confirm = async () => false;
+  const guarded = withConfirmation(tools, { emailMode: config.emailMode, confirm: () => confirm });
 
   await runChat({
     contents,
-    respond: async () => {
+    respond: async (ui) => {
+      confirm = ui.confirm;
       const result = await runReactLoop({
         contents,
         model,
-        tools,
+        tools: guarded,
         systemInstruction: SYSTEM_PROMPT,
         maxSteps: config.maxToolSteps,
         onToolCall: (call) => console.log(`Chamando a função ${call.name}`),
