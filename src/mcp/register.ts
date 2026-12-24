@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolRegistry } from '../tools/registry.js';
+import { describeToolArgs, describeToolOutcome } from '../observability/describe.js';
+import { noopTelemetry, type Telemetry } from '../observability/telemetry.js';
 
 function asToolResult(payload: unknown) {
   const structured = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>;
@@ -21,7 +23,8 @@ const ANNOTATIONS: Record<string, ToolAnnotations> = {
   sendEmail: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
 };
 
-export function createMcpServer(registry: ToolRegistry): McpServer {
+/** Cada chamada de ferramenta vira um trace "mcp.tool". Os registros vão para o stderr ou arquivo, nunca para o stdout. */
+export function createMcpServer(registry: ToolRegistry, telemetry: Telemetry = noopTelemetry): McpServer {
   const server = new McpServer({ name: 'secretaria', version: '0.1.0' });
   for (const tool of registry.list()) {
     server.registerTool(
@@ -32,7 +35,13 @@ export function createMcpServer(registry: ToolRegistry): McpServer {
         annotations: ANNOTATIONS[tool.name],
       },
       async (args) => {
+        const span = telemetry.startTrace('mcp.tool', {
+          tool: tool.name,
+          args: describeToolArgs((args ?? {}) as Record<string, unknown>, telemetry.content),
+        });
         const outcome = await registry.execute(tool.name, args);
+        span.setAttributes(describeToolOutcome(outcome, telemetry.content));
+        span.end(outcome.ok ? {} : { error: outcome.error });
         const payload = outcome.ok ? { result: outcome.data } : { error: outcome.error };
         return asToolResult(payload);
       },

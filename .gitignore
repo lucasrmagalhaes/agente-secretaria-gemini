@@ -9,3 +9,7 @@ credentials.json
 token.json
 *.token.json
 *.pem
+
+# Telemetria local (OBSERVABILITY=file) e resultados gerados pelo eval
+logs/
+evals/resultados/
