@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
-import type { ToolRegistry } from '../tools/registry.js';
+import type { ToolOutcome, ToolRegistry } from '../tools/registry.js';
 import { describeToolArgs, describeToolOutcome } from '../observability/describe.js';
 import { noopTelemetry, type Telemetry } from '../observability/telemetry.js';
 
@@ -10,6 +10,10 @@ function asToolResult(payload: unknown) {
     content: [{ type: 'text' as const, text: JSON.stringify(structured) }],
     structuredContent: structured,
   };
+}
+
+function toPayload(outcome: ToolOutcome) {
+  return outcome.ok ? { result: outcome.data } : { error: outcome.error };
 }
 
 /** Dicas para o cliente MCP saber o que só lê e o que pede confirmação. Quem confirma é ele, não o servidor. */
@@ -35,15 +39,21 @@ export function createMcpServer(registry: ToolRegistry, telemetry: Telemetry = n
         annotations: ANNOTATIONS[tool.name],
       },
       async (args) => {
+        if (!telemetry.enabled) return asToolResult(toPayload(await registry.execute(tool.name, args)));
         const span = telemetry.startTrace('mcp.tool', {
           tool: tool.name,
           args: describeToolArgs((args ?? {}) as Record<string, unknown>, telemetry.content),
         });
-        const outcome = await registry.execute(tool.name, args);
+        let outcome: ToolOutcome;
+        try {
+          outcome = await registry.execute(tool.name, args);
+        } catch (error) {
+          span.end({ error });
+          throw error;
+        }
         span.setAttributes(describeToolOutcome(outcome, telemetry.content));
         span.end(outcome.ok ? {} : { error: outcome.error });
-        const payload = outcome.ok ? { result: outcome.data } : { error: outcome.error };
-        return asToolResult(payload);
+        return asToolResult(toPayload(outcome));
       },
     );
   }

@@ -73,12 +73,17 @@ async function main(): Promise<void> {
       contents,
       respond: async (ui) => {
         confirm = ui.confirm;
-        turn = telemetry.startTrace('agent.turn', {
-          mode: 'mcp',
-          model: config.model,
-          input: describeText(textFromContent(contents.at(-1)), telemetry.content),
-          historyMessages: contents.length,
-        });
+        turn = telemetry.startTrace(
+          'agent.turn',
+          telemetry.enabled
+            ? {
+                mode: 'mcp',
+                model: config.model,
+                input: describeText(textFromContent(contents.at(-1)), telemetry.content),
+                historyMessages: contents.length,
+              }
+            : {},
+        );
         try {
           const text = await respondOnce();
           turn.end();
@@ -111,7 +116,7 @@ async function main(): Promise<void> {
       const text = limitReached
         ? 'Parei porque o limite de chamadas de ferramenta foi atingido. Tente um pedido menor.'
         : textFromContent(response.candidates?.[0]?.content) || 'Não consegui formular uma resposta.';
-      turn?.setAttributes({
+      if (telemetry.enabled) turn?.setAttributes({
         ...(response.modelVersion ? { modelVersion: response.modelVersion } : {}),
         ...(usage ? { tokens: usage, tokensScope: 'ultima-chamada', costUsd: estimateCostUsd(usage, telemetry.pricing) } : {}),
         limitReached,
@@ -139,7 +144,7 @@ export function confirmToolCalls(
   client.callTool = async (params, ...rest) => {
     const parent = options.turn?.();
     const span =
-      parent && options.telemetry
+      parent && options.telemetry?.enabled
         ? parent.child('tool.execute', {
             tool: params.name,
             args: describeToolArgs((params.arguments ?? {}) as Record<string, unknown>, options.telemetry.content),

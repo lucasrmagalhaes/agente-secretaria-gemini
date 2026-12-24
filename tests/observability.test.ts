@@ -69,6 +69,18 @@ test('telemetria fica desligada por padrão', () => {
   assert.equal(loadTelemetryConfig({ OBSERVABILITY: 'stderr', OBSERVABILITY_CONTENT: 'masked' }).content, 'masked');
 });
 
+test('desligada, a telemetria não serializa resultados nem monta atributos', async () => {
+  let serializacoes = 0;
+  const resultado = { toJSON: () => ((serializacoes += 1), { sent: false }) };
+  const registry = new ToolRegistry([
+    defineTool({ name: 'sendEmail', description: 'envia', schema: z.object({ to: z.string(), message: z.string() }), handler: async () => resultado }),
+  ]);
+  const result = await runReactLoop({ contents: [{ role: 'user', parts: [{ text: 'avise a Camila' }] }], model: model(), tools: registry });
+  assert.equal(result.text, 'Pronto, avisei camila@example.com.');
+  assert.equal(result.usage?.totalTokens, 2500, 'o uso de tokens continua no resultado');
+  assert.equal(serializacoes, 0);
+});
+
 test('mascara e-mails e nunca deixa passar chave com nome de segredo', () => {
   assert.equal(maskEmails('fale com camila.souza@example.com hoje'), 'fale com c***@example.com hoje');
   assert.deepEqual(redact({ apiKey: 'AIza-segredo', token: 'x', to: 'ana@example.org' }, 'full'), {

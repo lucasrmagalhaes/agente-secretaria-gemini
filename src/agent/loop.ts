@@ -28,16 +28,24 @@ const DEFAULT_MAX_STEPS = 8;
  */
 export async function runReactLoop(options: RunLoopOptions): Promise<LoopResult> {
   const telemetry = options.telemetry ?? noopTelemetry;
-  const turn = telemetry.startTrace('agent.turn', {
-    ...options.traceAttributes,
-    input: describeText(lastUserText(options.contents), telemetry.content),
-    historyMessages: options.contents.length,
-  });
+  // Desligada, a telemetria é no-op: nada de montar atributos (texto, JSON dos resultados) à toa.
+  const traced = telemetry.enabled;
+  const turn = telemetry.startTrace(
+    'agent.turn',
+    traced
+      ? {
+          ...options.traceAttributes,
+          input: describeText(lastUserText(options.contents), telemetry.content),
+          historyMessages: options.contents.length,
+        }
+      : {},
+  );
   let usage = emptyUsage();
   let reportedUsage = false;
   const calls: ToolTrace[] = [];
 
   const finish = (result: Omit<LoopResult, 'usage'>, error?: unknown): LoopResult => {
+    if (!traced) return { ...result, ...(reportedUsage ? { usage } : {}) };
     const costUsd = estimateCostUsd(usage, telemetry.pricing);
     turn.setAttributes({
       steps: result.steps,
@@ -57,7 +65,7 @@ export async function runReactLoop(options: RunLoopOptions): Promise<LoopResult>
     const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
 
     for (let step = 0; step < maxSteps; step += 1) {
-      const response = await generate(options, turn, step);
+      const response = await generate(options, turn, step, traced);
       if (response.usage) {
         usage = addUsage(usage, response.usage);
         reportedUsage = true;
@@ -78,11 +86,10 @@ export async function runReactLoop(options: RunLoopOptions): Promise<LoopResult>
       const responseParts: Part[] = [];
       for (const call of functionCalls) {
         options.onToolCall?.(call);
-        const span = turn.child('tool.execute', {
-          step,
-          tool: call.name,
-          args: describeToolArgs(call.args, telemetry.content),
-        });
+        const span = turn.child(
+          'tool.execute',
+          traced ? { step, tool: call.name, args: describeToolArgs(call.args, telemetry.content) } : {},
+        );
         let outcome;
         try {
           outcome = await options.tools.execute(call.name, call.args);
@@ -90,7 +97,7 @@ export async function runReactLoop(options: RunLoopOptions): Promise<LoopResult>
           span.end({ error });
           throw error;
         }
-        span.setAttributes(describeToolOutcome(outcome, telemetry.content));
+        if (traced) span.setAttributes(describeToolOutcome(outcome, telemetry.content));
         span.end(outcome.ok ? {} : { error: outcome.error });
         const trace: ToolTrace = {
           name: call.name,
@@ -128,13 +135,14 @@ export async function runReactLoop(options: RunLoopOptions): Promise<LoopResult>
   }
 }
 
-async function generate(options: RunLoopOptions, turn: Span, step: number) {
-  const span = turn.child('model.generate', { step, messages: options.contents.length });
+async function generate(options: RunLoopOptions, turn: Span, step: number, traced: boolean) {
+  const span = turn.child('model.generate', traced ? { step, messages: options.contents.length } : {});
   try {
     const response = await options.model.generate({
       contents: options.contents,
       systemInstruction: options.systemInstruction,
     });
+    if (!traced) return response;
     const requested = extractFunctionCalls(response.content).map((call) => call.name);
     span.setAttributes({
       ...(response.model ? { model: response.model } : {}),
