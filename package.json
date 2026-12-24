@@ -18,7 +18,9 @@
     "start:mcp-server": "node dist/mcp/server.js",
     "start:mcp-http": "node dist/mcp/http.js",
     "lint": "eslint .",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "eval": "tsx src/evals/cli.ts",
+    "eval:real": "tsx src/evals/cli.ts --modo real"
   },
   "repository": {
     "type": "git",
