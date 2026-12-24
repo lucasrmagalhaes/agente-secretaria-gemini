@@ -212,19 +212,24 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     resultados.push(resultado);
     if (opcoes.modo === 'real') console.error(`${resultado.aprovado ? '✓' : '✗'} ${caso.id} (${resultado.latenciaMs} ms)`);
     if (execucao.erro && /RESOURCE_EXHAUSTED|cota diária/i.test(execucao.erro)) {
-      console.error('A cota do Gemini acabou. Os casos restantes não foram rodados; o relatório é parcial.');
+      console.error('A cota do Gemini acabou. Os casos restantes não foram rodados; o relatório é parcial e fica fora do piso.');
       break;
     }
   }
 
   const metricas = agregar(resultados);
   const violacoes = verificarPiso(metricas, piso);
+  // Execução interrompida (cota) não pode passar no piso: as métricas cobririam só parte do golden set.
+  if (resultados.length < casos.length) {
+    violacoes.push({ metrica: 'casosRodados', valor: resultados.length / casos.length, limite: 1, tipo: 'minimo' });
+  }
   const relatorio: Relatorio = {
     geradoEm: new Date().toISOString(),
     modo: opcoes.modo,
     modelo: motor.nome,
     ...(process.env.GITHUB_SHA ? { commit: process.env.GITHUB_SHA.slice(0, 7) } : {}),
     casosArquivo: opcoes.casos,
+    casosPrevistos: casos.length,
     metricas,
     piso,
     violacoes,

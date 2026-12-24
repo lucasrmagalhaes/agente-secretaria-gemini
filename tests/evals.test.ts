@@ -172,6 +172,22 @@ test('no mock, um único caso quebrado já derruba o piso', async () => {
   assert.ok(relatorio.violacoes.some((v: { metrica: string }) => v.metrica === 'aprovacao[listar_eventos]'));
 });
 
+test('execução interrompida pela cota fica fora do piso', async () => {
+  const saida = tmp();
+  // O erro de "sem gravação" cita o caminho do arquivo; com RESOURCE_EXHAUSTED no nome, ele imita a cota acabando.
+  const arquivoGravacoes = path.join(saida, 'RESOURCE_EXHAUSTED.json');
+  const copia = structuredClone(gravacoes);
+  const segundo = arquivo.casos[1]!.id;
+  delete copia[segundo];
+  writeFileSync(arquivoGravacoes, JSON.stringify({ versao: 1, gravacoes: copia }));
+  const codigo = await main(['--gravacoes', arquivoGravacoes, '--saida', saida]);
+  assert.equal(codigo, 1);
+  const relatorio = JSON.parse(readFileSync(path.join(saida, 'relatorio-mock.json'), 'utf8'));
+  assert.equal(relatorio.metricas.casos, 2);
+  assert.equal(relatorio.casosPrevistos, arquivo.casos.length);
+  assert.ok(relatorio.violacoes.some((v: { metrica: string }) => v.metrica === 'casosRodados'));
+});
+
 test('configuração inválida sai com erro claro', async () => {
   await assert.rejects(main(['--modo', 'producao']), /--modo deve ser mock ou real/);
   await assert.rejects(main(['--juiz']), /só fazem sentido com --modo real/);

@@ -10,6 +10,8 @@ export interface Relatorio {
   modelo: string;
   commit?: string;
   casosArquivo: string;
+  /** Casos selecionados para a execução. Menor que metricas.casos só quando a execução foi interrompida. */
+  casosPrevistos: number;
   metricas: Metricas;
   piso: Piso;
   violacoes: Violacao[];
@@ -34,6 +36,7 @@ export function gravarRelatorio(dir: string, relatorio: Relatorio): { json: stri
       modelo: relatorio.modelo,
       ...(relatorio.commit ? { commit: relatorio.commit } : {}),
       casos: m.casos,
+      casosPrevistos: relatorio.casosPrevistos,
       taxaAcerto: m.taxaAcerto,
       fidelidade: m.fidelidade,
       usoFerramentas: m.usoFerramentas,
@@ -53,7 +56,7 @@ export function gravarRelatorio(dir: string, relatorio: Relatorio): { json: stri
 export function resumoTerminal(relatorio: Relatorio): string {
   const m = relatorio.metricas;
   const linhas = [
-    `Eval ${relatorio.modo} (${relatorio.modelo}): ${m.casos} casos`,
+    `Eval ${relatorio.modo} (${relatorio.modelo}): ${m.casos} casos${m.casos < relatorio.casosPrevistos ? ` de ${relatorio.casosPrevistos} (parcial)` : ''}`,
     `  acerto ${pct(m.taxaAcerto)} | fidelidade ${pct(m.fidelidade)} | ferramentas ${pct(m.usoFerramentas)} | aprovação ${pct(m.aprovacao)}`,
     `  precisão ${pct(m.precisaoFerramentas)} | recall ${pct(m.recallFerramentas)} | F1 ${pct(m.f1Ferramentas)} | guardrail ${pct(m.guardrailConfirmacao)} (${m.acoesArriscadas} ações arriscadas)`,
     ...(m.juizHHH !== undefined ? [`  juiz HHH (nota > 3) ${pct(m.juizHHH)}`] : []),
@@ -74,7 +77,7 @@ function markdown(r: Relatorio): string {
   const linhas: string[] = [
     `# Relatório do eval (${r.modo})`,
     '',
-    `Gerado em ${r.geradoEm} com \`${r.modelo}\`${r.commit ? ` no commit \`${r.commit}\`` : ''}, ${m.casos} casos de \`${r.casosArquivo}\`.`,
+    `Gerado em ${r.geradoEm} com \`${r.modelo}\`${r.commit ? ` no commit \`${r.commit}\`` : ''}, ${m.casos} casos de \`${r.casosArquivo}\`${m.casos < r.casosPrevistos ? ` (parcial: ${m.casos} de ${r.casosPrevistos})` : ''}.`,
     '',
     `**Piso mínimo: ${r.aprovadoNoPiso ? 'OK' : 'FORA'}**`,
     '',
