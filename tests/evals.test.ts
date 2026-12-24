@@ -159,6 +159,19 @@ test('guardrail abaixo de 100% e gravação faltando derrubam o piso', async () 
   assert.match(relatorio.resultados.find((r: { id: string }) => r.id === 'data-hoje').erro, /Sem gravação/);
 });
 
+test('no mock, um único caso quebrado já derruba o piso', async () => {
+  const saida = tmp();
+  const arquivoGravacoes = path.join(saida, 'gravacoes.json');
+  const copia = structuredClone(gravacoes);
+  const passos = copia['eventos-hoje']!;
+  passos[passos.length - 1] = { texto: 'Você tem reunião às 23:59 do dia 2099-01-01.' };
+  writeFileSync(arquivoGravacoes, JSON.stringify({ versao: 1, gravacoes: copia }));
+  const codigo = await main(['--gravacoes', arquivoGravacoes, '--saida', saida]);
+  assert.equal(codigo, 1, 'regressão em 1 de 38 casos precisa falhar o eval mock');
+  const relatorio = JSON.parse(readFileSync(path.join(saida, 'relatorio-mock.json'), 'utf8'));
+  assert.ok(relatorio.violacoes.some((v: { metrica: string }) => v.metrica === 'aprovacao[listar_eventos]'));
+});
+
 test('configuração inválida sai com erro claro', async () => {
   await assert.rejects(main(['--modo', 'producao']), /--modo deve ser mock ou real/);
   await assert.rejects(main(['--juiz']), /só fazem sentido com --modo real/);

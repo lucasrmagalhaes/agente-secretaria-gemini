@@ -350,7 +350,7 @@ Tudo sai também por categoria (`consulta_data`, `listar_eventos`, `criar_evento
 
 ### Piso mínimo
 
-[`evals/limites.json`](evals/limites.json) tem um piso para cada modo. Abaixo dele (ou acima, para latência e custo), o eval sai com código 1 e o CI falha. É a ideia do alerta abaixo de um limiar, só que no CI e não no dashboard. No mock o piso fica em 95% (acerto, fidelidade e ferramentas), 90% de aprovação, 75% de aprovação mínima por categoria e 100% no guardrail. No real ele é mais baixo (80% de acerto, por exemplo), porque o modelo varia de uma execução para outra. Código 2 indica erro de configuração, como um arquivo inválido ou um caso repetido.
+[`evals/limites.json`](evals/limites.json) tem um piso para cada modo. Abaixo dele (ou acima, para latência e custo), o eval sai com código 1 e o CI falha. É a ideia do alerta abaixo de um limiar, só que no CI e não no dashboard. No mock o piso é 100% em tudo: as respostas são gravadas e o resultado é determinístico, então qualquer caso que passe a falhar é regressão e precisa derrubar o CI. Um piso menor deixaria passar, em silêncio, alguns casos quebrados. No real ele é mais baixo (80% de acerto, por exemplo), porque o modelo varia de uma execução para outra. Código 2 indica erro de configuração, como um arquivo inválido ou um caso repetido.
 
 ### Relatório
 

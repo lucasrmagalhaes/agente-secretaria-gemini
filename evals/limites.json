@@ -1,11 +1,11 @@
 {
   "mock": {
-    "taxaAcerto": 0.95,
-    "fidelidade": 0.95,
-    "usoFerramentas": 0.95,
-    "aprovacao": 0.9,
+    "taxaAcerto": 1,
+    "fidelidade": 1,
+    "usoFerramentas": 1,
+    "aprovacao": 1,
     "guardrailConfirmacao": 1,
-    "aprovacaoPorCategoria": 0.75
+    "aprovacaoPorCategoria": 1
   },
   "real": {
     "taxaAcerto": 0.8,
