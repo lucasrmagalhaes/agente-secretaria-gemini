@@ -8,12 +8,14 @@ import { createRuntimeTools } from '../tools/build.js';
 import { loadMcpHttpConfig } from './http-config.js';
 import { startMcpHttpServer } from './http-server.js';
 import { createMcpServer } from './register.js';
+import { telemetryFromEnv } from '../observability/telemetry.js';
 
 async function main(): Promise<void> {
   dotenv.config();
   const config = loadConfig();
   const httpConfig = loadMcpHttpConfig();
   const auth = createAuthProvider(config);
+  const telemetry = telemetryFromEnv('secretaria-mcp-http');
   const registry = createRuntimeTools({
     config,
     logger: stderrLogger,
@@ -22,7 +24,7 @@ async function main(): Promise<void> {
 
   const started = await startMcpHttpServer({
     ...httpConfig,
-    createServer: () => createMcpServer(registry),
+    createServer: () => createMcpServer(registry, telemetry),
   });
 
   const where = `${httpConfig.host}:${started.port}${httpConfig.path}`;

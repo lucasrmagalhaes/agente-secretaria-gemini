@@ -7,6 +7,7 @@ import {
   type GenerateContentResponse,
 } from '@google/genai';
 import type { ModelClient } from './messages.js';
+import { usageFromGemini } from '../observability/cost.js';
 import { callWithRetry, logRetry, modelSequence, type RetryNotice } from './retry.js';
 
 const DEFAULT_HTTP_TIMEOUT_MS = 60_000;
@@ -60,7 +61,12 @@ export function createGeminiModel(
       if (!content) {
         throw new Error('A API do Gemini não retornou conteúdo.');
       }
-      return { content };
+      const usage = usageFromGemini(response.usageMetadata);
+      return {
+        content,
+        ...(usage ? { usage } : {}),
+        ...(response.modelVersion ? { model: response.modelVersion } : {}),
+      };
     },
   };
 }

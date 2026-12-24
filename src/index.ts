@@ -11,6 +11,7 @@ import { runReactLoop } from './agent/loop.js';
 import { SYSTEM_PROMPT } from './agent/prompt.js';
 import { ReportedChatError, runChat } from './agent/chat.js';
 import { armForcedExit, writeFailure } from './agent/failure.js';
+import { telemetryFromEnv } from './observability/telemetry.js';
 import type { Content } from '@google/genai';
 import fs from 'node:fs';
 
@@ -39,6 +40,7 @@ async function main(): Promise<void> {
     ...(config.fallbackModel ? { fallbackModel: config.fallbackModel } : {}),
     tools: tools.declarations(),
   });
+  const telemetry = telemetryFromEnv('secretaria-chat');
   const contents: Content[] = [];
   let confirm: Confirm = async () => false;
   const guarded = withConfirmation(tools, { emailMode: config.emailMode, confirm: () => confirm });
@@ -53,6 +55,8 @@ async function main(): Promise<void> {
         tools: guarded,
         systemInstruction: SYSTEM_PROMPT,
         maxSteps: config.maxToolSteps,
+        telemetry,
+        traceAttributes: { mode: 'chat', model: config.model, emailMode: config.emailMode },
         onToolCall: (call) => console.log(`Chamando a função ${call.name}`),
         onToolResult: (event) => {
           if (!event.ok) console.error(`A função ${event.name} falhou: ${event.error}`);

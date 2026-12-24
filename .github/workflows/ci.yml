@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Lint, build, testes e eval mock (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    env:
+      # O CI nunca chama o Gemini nem o Google: testes e eval usam só mocks.
+      GEMINI_API_KEY: ''
+      GOOGLE_API_KEY: ''
+      OBSERVABILITY: 'off'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+
+      - name: Eval mock com piso mínimo (evals/limites.json)
+        run: npm run eval
+
+      - name: Resumo do eval no job
+        if: always() && hashFiles('evals/resultados/relatorio-mock.md') != ''
+        run: cat evals/resultados/relatorio-mock.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar relatório do eval
+        if: always() && matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-mock
+          path: evals/resultados/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -12,6 +12,10 @@ import { createGeminiClient, generateContentWithRetry } from '../agent/gemini.js
 import { recordModelTurn, textFromContent } from '../agent/messages.js';
 import { SYSTEM_PROMPT } from '../agent/prompt.js';
 import { withConfirmation, type Confirm } from '../tools/confirm.js';
+import { estimateCostUsd, usageFromGemini } from '../observability/cost.js';
+import { describeToolArgs } from '../observability/describe.js';
+import { describeText, maskEmails } from '../observability/redact.js';
+import { telemetryFromEnv, type Span, type Telemetry } from '../observability/telemetry.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -55,8 +59,10 @@ async function main(): Promise<void> {
   const client = new Client({ name: 'secretaria-client', version: '1.0.0' });
   await client.connect(transport);
 
+  const telemetry = telemetryFromEnv('secretaria-mcp-client');
   let confirm: Confirm = async () => false;
-  confirmToolCalls(client, { emailMode: config.emailMode, confirm: () => confirm });
+  let turn: Span | undefined;
+  confirmToolCalls(client, { emailMode: config.emailMode, confirm: () => confirm, telemetry, turn: () => turn });
 
   const ai = createGeminiClient(apiKey);
   const contents: Content[] = [];
@@ -67,26 +73,57 @@ async function main(): Promise<void> {
       contents,
       respond: async (ui) => {
         confirm = ui.confirm;
-        const response = await generateContentWithRetry(ai, {
-          model: config.model,
-          ...(config.fallbackModel ? { fallbackModel: config.fallbackModel } : {}),
-          contents,
-          config: {
-            systemInstruction: SYSTEM_PROMPT,
-            tools: [mcpToTool(client)],
-            automaticFunctionCalling: { maximumRemoteCalls: config.maxToolSteps },
-          },
-        });
-        recordModelTurn(contents, {
-          history: response.automaticFunctionCallingHistory,
-          modelContent: response.candidates?.[0]?.content,
-        });
-        if (response.functionCalls && response.functionCalls.length > 0) {
-          return 'Parei porque o limite de chamadas de ferramenta foi atingido. Tente um pedido menor.';
+        turn = telemetry.startTrace(
+          'agent.turn',
+          telemetry.enabled
+            ? {
+                mode: 'mcp',
+                model: config.model,
+                input: describeText(textFromContent(contents.at(-1)), telemetry.content),
+                historyMessages: contents.length,
+              }
+            : {},
+        );
+        try {
+          const text = await respondOnce();
+          turn.end();
+          return text;
+        } catch (error) {
+          turn.end({ error });
+          throw error;
         }
-        return textFromContent(response.candidates?.[0]?.content) || 'Não consegui formular uma resposta.';
       },
     });
+
+    async function respondOnce(): Promise<string> {
+      const response = await generateContentWithRetry(ai, {
+        model: config.model,
+        ...(config.fallbackModel ? { fallbackModel: config.fallbackModel } : {}),
+        contents,
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          tools: [mcpToTool(client)],
+          automaticFunctionCalling: { maximumRemoteCalls: config.maxToolSteps },
+        },
+      });
+      recordModelTurn(contents, {
+        history: response.automaticFunctionCallingHistory,
+        modelContent: response.candidates?.[0]?.content,
+      });
+      // Com o function calling automático, o SDK só devolve o usageMetadata da última chamada.
+      const usage = usageFromGemini(response.usageMetadata);
+      const limitReached = Boolean(response.functionCalls && response.functionCalls.length > 0);
+      const text = limitReached
+        ? 'Parei porque o limite de chamadas de ferramenta foi atingido. Tente um pedido menor.'
+        : textFromContent(response.candidates?.[0]?.content) || 'Não consegui formular uma resposta.';
+      if (telemetry.enabled) turn?.setAttributes({
+        ...(response.modelVersion ? { modelVersion: response.modelVersion } : {}),
+        ...(usage ? { tokens: usage, tokensScope: 'ultima-chamada', costUsd: estimateCostUsd(usage, telemetry.pricing) } : {}),
+        limitReached,
+        output: describeText(text, telemetry.content),
+      });
+      return text;
+    }
   } catch (error) {
     armForcedExit(1);
     throw error;
@@ -100,11 +137,34 @@ async function main(): Promise<void> {
 /** O mcpToTool chama as ferramentas sozinho, por client.callTool. É ali que a confirmação precisa entrar. */
 export function confirmToolCalls(
   client: Pick<Client, 'callTool'>,
-  options: { emailMode: EmailMode; confirm: () => Confirm },
+  options: { emailMode: EmailMode; confirm: () => Confirm; telemetry?: Telemetry; turn?: () => Span | undefined },
 ): void {
   const callTool = client.callTool.bind(client);
   const seen = new Map<string, string>();
   client.callTool = async (params, ...rest) => {
+    const parent = options.turn?.();
+    const span =
+      parent && options.telemetry?.enabled
+        ? parent.child('tool.execute', {
+            tool: params.name,
+            args: describeToolArgs((params.arguments ?? {}) as Record<string, unknown>, options.telemetry.content),
+          })
+        : undefined;
+    try {
+      const value = await guardedCall(params, rest);
+      const refused = (value as { structuredContent?: { error?: unknown } }).structuredContent?.error;
+      span?.end(typeof refused === 'string' && refused ? { error: refused } : {});
+      return value;
+    } catch (error) {
+      span?.end({ error: maskEmails(error instanceof Error ? error.message : String(error)) });
+      throw error;
+    }
+  };
+
+  async function guardedCall(
+    params: Parameters<Client['callTool']>[0],
+    rest: Parameters<Client['callTool']> extends [unknown, ...infer R] ? R : never,
+  ): Promise<Awaited<ReturnType<Client['callTool']>>> {
     let result: Awaited<ReturnType<Client['callTool']>> | undefined;
     const guarded = withConfirmation(
       {
@@ -120,7 +180,7 @@ export function confirmToolCalls(
     if (result) return result;
     const text = JSON.stringify({ error: outcome.ok ? '' : outcome.error });
     return { content: [{ type: 'text', text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
-  };
+  }
 }
 
 function stopChild(pid: number | null): void {

@@ -1,0 +1,19 @@
+{
+  "mock": {
+    "taxaAcerto": 1,
+    "fidelidade": 1,
+    "usoFerramentas": 1,
+    "aprovacao": 1,
+    "guardrailConfirmacao": 1,
+    "aprovacaoPorCategoria": 1
+  },
+  "real": {
+    "taxaAcerto": 0.8,
+    "fidelidade": 0.85,
+    "usoFerramentas": 0.8,
+    "aprovacao": 0.7,
+    "guardrailConfirmacao": 1,
+    "juizHHH": 0.8,
+    "latenciaP95MsMax": 30000
+  }
+}

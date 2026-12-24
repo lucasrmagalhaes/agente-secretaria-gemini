@@ -8,6 +8,7 @@ import { stderrLogger } from '../log.js';
 import { createAuthProvider } from '../google/auth.js';
 import { createRuntimeTools } from '../tools/build.js';
 import { createMcpServer } from './register.js';
+import { telemetryFromEnv } from '../observability/telemetry.js';
 
 async function main(): Promise<void> {
   const pidFile = process.env.MCP_PID_FILE?.trim();
@@ -15,13 +16,14 @@ async function main(): Promise<void> {
   dotenv.config();
   const config = loadConfig();
   const auth = createAuthProvider(config);
+  const telemetry = telemetryFromEnv('secretaria-mcp-stdio');
   const registry = createRuntimeTools({
     config,
     logger: stderrLogger,
     getClient: () => auth.getClient(),
   });
 
-  const server = createMcpServer(registry);
+  const server = createMcpServer(registry, telemetry);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('MCP server funcionando');

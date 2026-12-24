@@ -1,4 +1,5 @@
 import type { Content } from '@google/genai';
+import type { TokenUsage } from '../observability/cost.js';
 
 export interface ToolCall {
   id?: string;
@@ -18,10 +19,20 @@ export interface LoopResult {
   steps: number;
   calls: ToolTrace[];
   limitReached: boolean;
+  /** Soma dos tokens das chamadas ao modelo neste turno, quando o cliente informa. */
+  usage?: TokenUsage;
 }
 
 export interface ModelClient {
-  generate(input: { contents: Content[]; systemInstruction?: string }): Promise<{ content: Content }>;
+  generate(input: { contents: Content[]; systemInstruction?: string }): Promise<ModelResponse>;
+}
+
+export interface ModelResponse {
+  content: Content;
+  /** usageMetadata do Gemini, convertido. Opcional: modelos falsos podem não informar. */
+  usage?: TokenUsage;
+  /** Versão do modelo que respondeu (pode ser o reserva). */
+  model?: string;
 }
 
 export interface LoopHooks {
