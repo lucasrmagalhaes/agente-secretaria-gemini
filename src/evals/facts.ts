@@ -62,7 +62,10 @@ export function extrairFatos(texto: string): Fato[] {
   }
   // Horários: 09:30, 9h, 15h30. O "T" de um ISO (2026-05-01T12:00) também conta, o que só afrouxa o corpus.
   for (const m of t.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d])/g)) add('horario', `${pad(m[1])}:${m[2]}`, m[0]);
-  for (const m of t.matchAll(/\b(\d{1,2})h(\d{2})?\b/g)) add('horario', `${pad(m[1])}:${m[2] ?? '00'}`, m[0]);
+  for (const m of t.matchAll(/\b(\d{1,2})h(\d{2})?\b/g)) {
+    if (eDuracao(t, m.index, m[0], Number(m[1]))) continue;
+    add('horario', `${pad(m[1])}:${m[2] ?? '00'}`, m[0]);
+  }
   for (const m of t.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)) add('email', m[0], m[0]);
   for (const m of t.matchAll(/r\$\s?(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{2}))?/g)) {
     const inteiro = (m[1] ?? '').replace(/\./g, '');
@@ -122,6 +125,18 @@ function diasNoIntervalo(intervalo: { inicio: string; fim: string }): string[] {
     atual.setUTCDate(atual.getUTCDate() + 1);
   }
   return dias;
+}
+
+/**
+ * "1h", "por 2h", "1h30 de duração" são duração, não horário: não dá para cobrar que venham das ferramentas
+ * como "01:00". "de 1h" só conta como duração até 4h, porque "reunião de 10h" costuma ser horário.
+ */
+function eDuracao(texto: string, indice: number, trecho: string, horas: number): boolean {
+  const antes = texto.slice(Math.max(0, indice - 20), indice);
+  const depois = texto.slice(indice + trecho.length, indice + trecho.length + 15);
+  if (/^\s?(de )?duracao/.test(depois)) return true;
+  if (/\b(por|durante|dura|duracao de)\s$/.test(antes)) return true;
+  return /\bde\s$/.test(antes) && horas <= 4;
 }
 
 function pad(value: string | undefined): string {
