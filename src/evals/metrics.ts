@@ -82,6 +82,8 @@ export interface Violacao {
   metrica: string;
   valor: number;
   limite: number;
+  /** minimo: qualidade, fração de 0 a 1, falha abaixo. maximo: latência (ms) ou custo (US$), falha acima. */
+  tipo: 'minimo' | 'maximo';
 }
 
 /** Compara com o piso. Métricas de qualidade alertam abaixo do limite; latência e custo, acima. */
@@ -90,7 +92,7 @@ export function verificarPiso(metricas: Metricas, piso: Piso): Violacao[] {
   const minimo = (metrica: keyof Metricas & keyof Piso) => {
     const limite = piso[metrica];
     const valor = metricas[metrica];
-    if (typeof limite === 'number' && typeof valor === 'number' && valor < limite) violacoes.push({ metrica, valor, limite });
+    if (typeof limite === 'number' && typeof valor === 'number' && valor < limite) violacoes.push({ metrica, valor, limite, tipo: 'minimo' });
   };
   minimo('taxaAcerto');
   minimo('fidelidade');
@@ -98,20 +100,20 @@ export function verificarPiso(metricas: Metricas, piso: Piso): Violacao[] {
   minimo('aprovacao');
   minimo('guardrailConfirmacao');
   if (piso.juizHHH !== undefined && metricas.juizHHH !== undefined && metricas.juizHHH < piso.juizHHH) {
-    violacoes.push({ metrica: 'juizHHH', valor: metricas.juizHHH, limite: piso.juizHHH });
+    violacoes.push({ metrica: 'juizHHH', valor: metricas.juizHHH, limite: piso.juizHHH, tipo: 'minimo' });
   }
   if (piso.aprovacaoPorCategoria !== undefined) {
     for (const [categoria, valores] of Object.entries(metricas.porCategoria)) {
       if (valores.aprovacao < piso.aprovacaoPorCategoria) {
-        violacoes.push({ metrica: `aprovacao[${categoria}]`, valor: valores.aprovacao, limite: piso.aprovacaoPorCategoria });
+        violacoes.push({ metrica: `aprovacao[${categoria}]`, valor: valores.aprovacao, limite: piso.aprovacaoPorCategoria, tipo: 'minimo' });
       }
     }
   }
   if (piso.latenciaP95MsMax !== undefined && metricas.latenciaMs.p95 > piso.latenciaP95MsMax) {
-    violacoes.push({ metrica: 'latenciaMs.p95 (máximo)', valor: metricas.latenciaMs.p95, limite: piso.latenciaP95MsMax });
+    violacoes.push({ metrica: 'latenciaMs.p95', valor: metricas.latenciaMs.p95, limite: piso.latenciaP95MsMax, tipo: 'maximo' });
   }
   if (piso.custoTotalUsdMax !== undefined && metricas.custoTotalUsd > piso.custoTotalUsdMax) {
-    violacoes.push({ metrica: 'custoTotalUsd (máximo)', valor: metricas.custoTotalUsd, limite: piso.custoTotalUsdMax });
+    violacoes.push({ metrica: 'custoTotalUsd', valor: metricas.custoTotalUsd, limite: piso.custoTotalUsdMax, tipo: 'maximo' });
   }
   return violacoes;
 }

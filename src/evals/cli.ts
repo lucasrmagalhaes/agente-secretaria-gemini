@@ -211,6 +211,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (model.passos) gravadas[caso.id] = model.passos;
     resultados.push(resultado);
     if (opcoes.modo === 'real') console.error(`${resultado.aprovado ? '✓' : '✗'} ${caso.id} (${resultado.latenciaMs} ms)`);
+    if (execucao.erro && /RESOURCE_EXHAUSTED|cota diária/i.test(execucao.erro)) {
+      console.error('A cota do Gemini acabou. Os casos restantes não foram rodados; o relatório é parcial.');
+      break;
+    }
   }
 
   const metricas = agregar(resultados);

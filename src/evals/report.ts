@@ -64,7 +64,7 @@ export function resumoTerminal(relatorio: Relatorio): string {
   linhas.push(
     relatorio.aprovadoNoPiso
       ? '  Piso mínimo: OK'
-      : `  Piso mínimo: ABAIXO em ${relatorio.violacoes.map((v) => `${v.metrica} ${fmt(v.valor)} < ${fmt(v.limite)}`).join(', ')}`,
+      : `  Piso mínimo: FORA em ${relatorio.violacoes.map(descreverViolacao).join(', ')}`,
   );
   return linhas.join('\n');
 }
@@ -76,7 +76,7 @@ function markdown(r: Relatorio): string {
     '',
     `Gerado em ${r.geradoEm} com \`${r.modelo}\`${r.commit ? ` no commit \`${r.commit}\`` : ''}, ${m.casos} casos de \`${r.casosArquivo}\`.`,
     '',
-    `**Piso mínimo: ${r.aprovadoNoPiso ? 'OK' : 'ABAIXO'}**`,
+    `**Piso mínimo: ${r.aprovadoNoPiso ? 'OK' : 'FORA'}**`,
     '',
     '| Métrica | Valor | Piso |',
     '| --- | --- | --- |',
@@ -103,8 +103,8 @@ function markdown(r: Relatorio): string {
     '',
   ];
   if (r.violacoes.length > 0) {
-    linhas.push('## Abaixo do piso', '');
-    for (const v of r.violacoes) linhas.push(`- ${v.metrica}: ${fmt(v.valor)} (limite ${fmt(v.limite)})`);
+    linhas.push('## Fora do piso', '');
+    for (const v of r.violacoes) linhas.push(`- ${descreverViolacao(v)}`);
     linhas.push('');
   }
   linhas.push('## Casos', '', '| Caso | Categoria | Resultado | Ferramentas chamadas | Falhas |', '| --- | --- | --- | --- | --- |');
@@ -134,8 +134,9 @@ function pct(valor: number): string {
   return `${(valor * 100).toFixed(1)}%`;
 }
 
-function fmt(valor: number): string {
-  return valor <= 1 ? pct(valor) : String(valor);
+function descreverViolacao(v: Violacao): string {
+  if (v.tipo === 'minimo') return `${v.metrica} ${pct(v.valor)} < ${pct(v.limite)}`;
+  return `${v.metrica} ${v.valor} > ${v.limite} (máximo)`;
 }
 
 function escapar(texto: string): string {
