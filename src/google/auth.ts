@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -58,17 +59,19 @@ export async function runDesktopAuthFlow(config: AppConfig): Promise<void> {
   const port = await freePort();
   const redirectUri = `http://127.0.0.1:${port}`;
   const client = new google.auth.OAuth2(installed.client_id, installed.client_secret, redirectUri);
+  const state = randomBytes(32).toString('base64url');
   const url = client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
     scope: scopesFor(config.emailMode),
+    state,
   });
 
   console.log('Abra este endereço no navegador e autorize com a conta de teste do projeto:');
   console.log(url);
   console.log('Esperando o retorno em 127.0.0.1. O cliente OAuth precisa ser do tipo computador.');
 
-  const code = await waitForAuthCode(port);
+  const code = await waitForAuthCode(port, state);
   const { tokens } = await client.getToken(code);
   await saveToken(config.tokenPath, tokens);
   console.log(`Token salvo em ${config.tokenPath}`);
@@ -132,6 +135,8 @@ async function saveToken(tokenPath: string, tokens: Credentials): Promise<void> 
   await fs.writeFile(tokenPath, JSON.stringify(tokens, null, 2), { mode: 0o600 });
 }
 
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
+
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = http.createServer();
@@ -144,13 +149,26 @@ function freePort(): Promise<number> {
   });
 }
 
-function waitForAuthCode(port: number): Promise<string> {
+/**
+ * Espera o retorno do navegador em 127.0.0.1 e devolve o código de autorização.
+ *
+ * Só vale o retorno que traz o `state` enviado na URL de autorização. A porta fica ao alcance de qualquer
+ * programa da máquina e de qualquer página aberta no navegador. Sem essa conferência, um pedido de fora
+ * entregaria um código que não veio deste login ou encerraria a espera.
+ */
+export function waitForAuthCode(port: number, expectedState: string, timeoutMs = AUTH_TIMEOUT_MS): Promise<string> {
   return new Promise((resolve, reject) => {
     const server = http.createServer((request, response) => {
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
       const oauthError = url.searchParams.get('error');
       const code = url.searchParams.get('code');
+      if ((oauthError || code) && url.searchParams.get('state') !== expectedState) {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        response.end('Retorno ignorado: nao veio do pedido aberto pelo terminal.');
+        return;
+      }
       if (oauthError) {
+        clearTimeout(timer);
         response.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end('<p>Autorizacao recusada. Pode fechar esta aba.</p>');
         server.close();
@@ -162,6 +180,8 @@ function waitForAuthCode(port: number): Promise<string> {
         response.end('Codigo ausente.');
         return;
       }
+      // Sem isto o timer do tempo limite segurava o processo aberto por minutos depois de gravar o token.
+      clearTimeout(timer);
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end('<p>Autorizacao concluida. Pode fechar esta aba e voltar ao terminal.</p>');
       setTimeout(() => server.close(), 200);
@@ -171,7 +191,7 @@ function waitForAuthCode(port: number): Promise<string> {
     const timer = setTimeout(() => {
       server.close();
       reject(new Error('Tempo esgotado esperando a autorizacao no navegador.'));
-    }, 5 * 60 * 1000);
+    }, timeoutMs);
 
     server.on('error', (error) => {
       clearTimeout(timer);
