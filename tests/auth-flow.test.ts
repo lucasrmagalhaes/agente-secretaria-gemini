@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { waitForAuthCode } from '../src/google/auth.js';
@@ -19,11 +19,11 @@ function freePort(): Promise<number> {
 }
 
 /** GET no retorno local, sem conexão reaproveitada. Repete enquanto o servidor ainda não escuta. */
-async function callback(port: number, query: string): Promise<number> {
+async function callback(port: number, query: string, path = `/?${query}`): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await new Promise<number>((resolve, reject) => {
-        const request = http.get({ host: '127.0.0.1', port, path: `/?${query}`, agent: false }, (response) => {
+        const request = http.get({ host: '127.0.0.1', port, path, agent: false }, (response) => {
           response.resume();
           response.on('end', () => resolve(response.statusCode ?? 0));
         });
@@ -68,6 +68,28 @@ test('retorno sem o state do pedido nao conclui nem derruba a autorizacao', asyn
 
   assert.equal(await callback(port, `code=codigo-do-pedido&state=${STATE}`), 200);
   assert.equal(await pending, 'codigo-do-pedido');
+});
+
+test('caminho que nao forma URL recebe 400 e a espera continua', async () => {
+  const port = await freePort();
+  const pending = waitForAuthCode(port, STATE, 5000);
+  assert.equal(await callback(port, '', '//'), 400);
+  assert.equal(await callback(port, `code=codigo-do-pedido&state=${STATE}`), 200);
+  assert.equal(await pending, 'codigo-do-pedido');
+});
+
+test('conexao aberta e calada nao segura o processo depois do login', async () => {
+  const port = await freePort();
+  const pending = waitForAuthCode(port, STATE, 5000);
+  assert.equal(await callback(port, 'code=codigo-de-fora'), 400);
+  const idle = net.connect(port, '127.0.0.1');
+  idle.on('error', () => undefined);
+  await new Promise((resolve) => idle.once('connect', resolve));
+  const closed = new Promise((resolve) => idle.once('close', () => resolve('fechada')));
+  assert.equal(await callback(port, `code=codigo-do-pedido&state=${STATE}`), 200);
+  await pending;
+  assert.equal(await Promise.race([closed, sleep(2000, 'aberta')]), 'fechada');
+  idle.destroy();
 });
 
 test('recusa que traz o state do pedido encerra a espera com erro', async () => {

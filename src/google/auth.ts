@@ -158,8 +158,20 @@ function freePort(): Promise<number> {
  */
 export function waitForAuthCode(port: number, expectedState: string, timeoutMs = AUTH_TIMEOUT_MS): Promise<string> {
   return new Promise((resolve, reject) => {
+    // Fecha também a conexão que outro programa deixou aberta sem mandar nada: ela seguraria o processo.
+    const stop = () => {
+      server.close();
+      server.closeAllConnections();
+    };
     const server = http.createServer((request, response) => {
-      const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
+      const address = `http://127.0.0.1:${port}`;
+      // Um caminho como "//" não forma URL. Sem esta conferência, o erro derrubaria o processo no meio do login.
+      if (!URL.canParse(request.url ?? '/', address)) {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        response.end('Endereco invalido.');
+        return;
+      }
+      const url = new URL(request.url ?? '/', address);
       const oauthError = url.searchParams.get('error');
       const code = url.searchParams.get('code');
       if ((oauthError || code) && url.searchParams.get('state') !== expectedState) {
@@ -171,7 +183,7 @@ export function waitForAuthCode(port: number, expectedState: string, timeoutMs =
         clearTimeout(timer);
         response.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
         response.end('<p>Autorizacao recusada. Pode fechar esta aba.</p>');
-        server.close();
+        setTimeout(stop, 200);
         reject(new Error(`Autorizacao recusada: ${oauthError}`));
         return;
       }
@@ -184,12 +196,12 @@ export function waitForAuthCode(port: number, expectedState: string, timeoutMs =
       clearTimeout(timer);
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end('<p>Autorizacao concluida. Pode fechar esta aba e voltar ao terminal.</p>');
-      setTimeout(() => server.close(), 200);
+      setTimeout(stop, 200);
       resolve(code);
     });
 
     const timer = setTimeout(() => {
-      server.close();
+      stop();
       reject(new Error('Tempo esgotado esperando a autorizacao no navegador.'));
     }, timeoutMs);
 
