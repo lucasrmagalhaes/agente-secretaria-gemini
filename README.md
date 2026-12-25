@@ -151,7 +151,7 @@ npm install
 npm run auth
 ```
 
-`npm run auth` imprime um endereço. Abra no navegador, entre com o usuário de teste e aceite os escopos. O processo escuta `127.0.0.1` por alguns minutos e grava o token em `GOOGLE_TOKEN_PATH` (permissão `600`).
+`npm run auth` imprime um endereço. Abra no navegador, entre com o usuário de teste e aceite os escopos. O processo escuta `127.0.0.1` por alguns minutos e grava o token em `GOOGLE_TOKEN_PATH` (permissão `600`). O endereço leva um `state` aleatório, e só o retorno com esse mesmo valor é aceito.
 
 Com `EMAIL_MODE=dry-run`, o token pede apenas o Calendar. Se mais tarde você mudar para `gmail`, rode `npm run auth` de novo para incluir os escopos do Gmail. O código avisa se o token estiver incompleto.
 
