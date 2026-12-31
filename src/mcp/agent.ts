@@ -166,21 +166,36 @@ export function confirmToolCalls(
     rest: Parameters<Client['callTool']> extends [unknown, ...infer R] ? R : never,
   ): Promise<Awaited<ReturnType<Client['callTool']>>> {
     let result: Awaited<ReturnType<Client['callTool']>> | undefined;
+    let accepted = false;
+    // O código é entre este programa e o servidor. O que o modelo escrever nesse campo é descartado.
+    const { confirmationCode: _ignored, ...args } = (params.arguments ?? {}) as Record<string, unknown>;
+    const clean = { ...params, arguments: args };
     const guarded = withConfirmation(
       {
         execute: async () => {
-          result = await callTool(params, ...rest);
+          result = await callTool(clean, ...rest);
+          const code = accepted ? confirmationCodeOf(result) : undefined;
+          if (code) result = await callTool({ ...clean, arguments: { ...args, confirmationCode: code } }, ...rest);
           return { ok: true, data: result };
         },
       },
-      options,
+      {
+        emailMode: options.emailMode,
+        confirm: () => async (question) => (accepted = await options.confirm()(question)),
+      },
       seen,
     );
-    const outcome = await guarded.execute(params.name, params.arguments);
+    const outcome = await guarded.execute(params.name, args);
     if (result) return result;
     const text = JSON.stringify({ error: outcome.ok ? '' : outcome.error });
     return { content: [{ type: 'text', text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
   }
+}
+
+function confirmationCodeOf(result: unknown): string | undefined {
+  const structured = (result as { structuredContent?: { result?: { confirmationCode?: unknown } } }).structuredContent;
+  const code = structured?.result?.confirmationCode;
+  return typeof code === 'string' ? code : undefined;
 }
 
 function stopChild(pid: number | null): void {

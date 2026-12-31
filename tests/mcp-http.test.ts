@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { DryRunEmailGateway } from '../src/email/gateway.js';
 import type { CalendarGateway } from '../src/google/calendar-gateway.js';
 import { assertMcpHttpBind, loadMcpHttpConfig } from '../src/mcp/http-config.js';
+import { ServerConfirmation } from '../src/mcp/confirmation.js';
 import { startMcpHttpServer } from '../src/mcp/http-server.js';
 import { createMcpServer } from '../src/mcp/register.js';
 import { silentLogger } from '../src/log.js';
@@ -45,12 +46,13 @@ test('HTTP Streamable lista ferramentas, exige bearer e recusa Host externo no l
     timeZone: 'UTC',
     now: () => new Date('2026-05-01T15:04:00.000Z'),
   });
+  const confirmation = new ServerConfirmation('dry-run');
   const started = await startMcpHttpServer({
     host: '127.0.0.1',
     port: 0,
     path: '/mcp',
     authToken: 'segredo',
-    createServer: () => createMcpServer(registry),
+    createServer: () => createMcpServer(registry, confirmation),
   });
 
   try {

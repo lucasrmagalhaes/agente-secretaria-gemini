@@ -1,6 +1,8 @@
 import { google } from 'googleapis';
 import type { Logger } from '../log.js';
 import type { OAuth2Client } from '../google/auth.js';
+import { googleErrorMessage } from '../google/errors.js';
+import { ToolError } from '../errors.js';
 
 export interface EmailMessage {
   id: string;
@@ -53,6 +55,8 @@ export class DryRunEmailGateway implements EmailGateway {
   constructor(
     private readonly logger: Logger,
     seed: EmailMessage[] = SAMPLE_INBOX,
+    /** No terminal, a mensagem simulada aparece inteira. Num servidor, o log guarda só os tamanhos. */
+    private readonly showContent = true,
   ) {
     this.inbox = seed.map((message) => ({ ...message }));
   }
@@ -82,12 +86,14 @@ export class DryRunEmailGateway implements EmailGateway {
     };
     this.inbox.push(stored);
     this.logger.info(
-      [
-        '[dry-run] E-mail não enviado.',
-        `Para: ${input.to}`,
-        `Assunto: ${input.subject}`,
-        `Mensagem: ${input.message}`,
-      ].join('\n'),
+      this.showContent
+        ? [
+            '[dry-run] E-mail não enviado.',
+            `Para: ${input.to}`,
+            `Assunto: ${input.subject}`,
+            `Mensagem: ${input.message}`,
+          ].join('\n')
+        : `[dry-run] E-mail não enviado. Assunto com ${input.subject.length} e mensagem com ${input.message.length} caracteres.`,
     );
     return {
       dryRun: true,
@@ -105,6 +111,25 @@ export class GmailGateway implements EmailGateway {
   constructor(private readonly getClient: () => Promise<OAuth2Client>) {}
 
   async listEmails(input: { maxResults: number; query?: string }) {
+    try {
+      return await this.list(input);
+    } catch (error) {
+      throw new ToolError(googleErrorMessage(error, 'Nao foi possivel listar os e-mails.'), { cause: error });
+    }
+  }
+
+  async sendEmail(input: { to: string; subject: string; message: string }) {
+    try {
+      return await this.send(input);
+    } catch (error) {
+      throw new ToolError(
+        googleErrorMessage(error, 'O Gmail nao confirmou o envio. Confira os enviados antes de tentar de novo.'),
+        { cause: error },
+      );
+    }
+  }
+
+  private async list(input: { maxResults: number; query?: string }) {
     const gmail = google.gmail({ version: 'v1', auth: await this.getClient() });
     const list = await gmail.users.messages.list({
       userId: 'me',
@@ -135,7 +160,7 @@ export class GmailGateway implements EmailGateway {
     return { dryRun: false, messages };
   }
 
-  async sendEmail(input: { to: string; subject: string; message: string }) {
+  private async send(input: { to: string; subject: string; message: string }) {
     const gmail = google.gmail({ version: 'v1', auth: await this.getClient() });
     const response = await gmail.users.messages.send({
       userId: 'me',

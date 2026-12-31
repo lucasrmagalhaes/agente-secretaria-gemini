@@ -2,6 +2,8 @@ import { google, type calendar_v3 } from 'googleapis';
 import { addDays, addMinutesWallClock, dateSpanIso, durationMinutes, formatDate, formatTime } from '../time.js';
 import type { OAuth2Client } from './auth.js';
 import type { CalendarEvent, CalendarGateway } from './calendar-gateway.js';
+import { googleErrorMessage } from './errors.js';
+import { ToolError } from '../errors.js';
 
 export function createGoogleCalendarGateway(
   calendarId: string,
@@ -26,7 +28,7 @@ export function createGoogleCalendarGateway(
           .filter((item): item is CalendarEvent => item !== null);
         return { events, truncated: Boolean(response.data.nextPageToken) };
       } catch (error) {
-        throw new Error(googleErrorMessage(error, 'Nao foi possivel listar os eventos.'), { cause: error });
+        throw new ToolError(googleErrorMessage(error, 'Nao foi possivel listar os eventos.'), { cause: error });
       }
     },
 
@@ -46,10 +48,10 @@ export function createGoogleCalendarGateway(
           },
         });
         const event = mapEvent(response.data, input.timeZone);
-        if (!event) throw new Error('O Google Calendar nao devolveu o evento criado.');
+        if (!event) throw new ToolError('O Google Calendar nao devolveu o evento criado.');
         return event;
       } catch (error) {
-        throw new Error(googleErrorMessage(error, 'Nao foi possivel criar o evento.'), { cause: error });
+        throw new ToolError(googleErrorMessage(error, 'Nao foi possivel criar o evento.'), { cause: error });
       }
     },
 
@@ -65,10 +67,10 @@ export function createGoogleCalendarGateway(
           requestBody,
         });
         const event = mapEvent(response.data, input.timeZone);
-        if (!event) throw new Error('O Google Calendar nao devolveu o evento atualizado.');
+        if (!event) throw new ToolError('O Google Calendar nao devolveu o evento atualizado.');
         return event;
       } catch (error) {
-        throw new Error(googleErrorMessage(error, 'Nao foi possivel atualizar o evento.'), { cause: error });
+        throw new ToolError(googleErrorMessage(error, 'Nao foi possivel atualizar o evento.', 'Evento nao encontrado.'), { cause: error });
       }
     },
 
@@ -82,7 +84,7 @@ export function createGoogleCalendarGateway(
         });
         return { eventId: input.eventId, deleted: true };
       } catch (error) {
-        throw new Error(googleErrorMessage(error, 'Nao foi possivel apagar o evento.'), { cause: error });
+        throw new ToolError(googleErrorMessage(error, 'Nao foi possivel apagar o evento.', 'Evento nao encontrado.'), { cause: error });
       }
     },
   };
@@ -149,27 +151,4 @@ function mapEvent(item: calendar_v3.Schema$Event, timeZone: string): CalendarEve
     ...(item.description ? { description: item.description } : {}),
     ...(item.htmlLink ? { link: item.htmlLink } : {}),
   };
-}
-
-function googleErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'object' && error !== null) {
-    const candidate = error as {
-      code?: number | string;
-      message?: string;
-      response?: { status?: number; data?: { error?: { message?: string } } };
-    };
-    const status = candidate.response?.status ?? Number(candidate.code);
-    if (status === 404) return 'Evento nao encontrado.';
-    if (status === 401 || status === 403) {
-      return 'O Google recusou o acesso. Rode npm run auth novamente.';
-    }
-    const apiMessage = candidate.response?.data?.error?.message;
-    if (apiMessage) return apiMessage;
-    if (error instanceof Error && error.message.startsWith('Defina GOOGLE_')) return error.message;
-    if (error instanceof Error && error.message.startsWith('Token nao encontrado')) return error.message;
-    if (error instanceof Error && error.message.startsWith('O token nao tem')) return error.message;
-    if (error instanceof Error && error.message.startsWith('Arquivo de credenciais')) return error.message;
-  }
-  if (error instanceof Error) return error.message;
-  return fallback;
 }
