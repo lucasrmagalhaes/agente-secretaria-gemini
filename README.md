@@ -140,6 +140,7 @@ cp .env.example .env
 | `MCP_PORT` | Porta do HTTP. Padrão: `3333`. |
 | `MCP_PATH` | Caminho do HTTP. Padrão: `/mcp`. |
 | `MCP_AUTH_TOKEN` | Bearer do HTTP. Obrigatório fora de localhost. Se estiver definido, vale também no localhost. |
+| `MCP_PUBLISH_HOST` | Só no Docker Compose: endereço da máquina que publica a porta 3333. Padrão: `127.0.0.1`. |
 | `OBSERVABILITY` | Traces e logs JSONL: `off` (padrão), `stderr` ou `file`. As outras variáveis `OBSERVABILITY_*` estão em [Observabilidade](#observabilidade). |
 
 Segredos ficam só no `.env`, no JSON de credenciais e no arquivo de token. Os três estão fora do Git.
@@ -234,6 +235,33 @@ Para a semana, a pergunta "que dia é hoje e quais meus eventos nos próximos 7 
 
 Criar ou alterar evento exige título, data `AAAA-MM-DD` e horário `HH:mm` quando esses dados ainda não existem. O destinatário de e-mail precisa ser um endereço (`ana@example.com`), não apenas um apelido. Se faltar algo, a secretária pergunta.
 
+## Confirmação antes de alterar
+
+Criar, alterar e apagar evento e enviar e-mail no modo `gmail` nunca acontecem na primeira chamada. Consultas e e-mail em dry-run não pedem nada.
+
+- **Chat no terminal** (`npm run dev` e `npm run dev:mcp`): a secretária mostra a ação inteira e espera um "s".
+- **Cliente MCP que sabe perguntar à pessoa** (declara *elicitation*, por stdio): o servidor manda a pergunta pelo protocolo e só executa com o sim explícito.
+- **Os outros, inclusive o n8n**: a confirmação é em duas chamadas.
+
+Na primeira, o servidor só devolve a prévia:
+
+```json
+{
+  "result": {
+    "executed": false,
+    "confirmationRequired": true,
+    "preview": "Enviar este e-mail?\nPara: ana@example.com\nAssunto: Oi\nTudo bem?",
+    "confirmationCode": "K7M2QX9RTA",
+    "expiresInSeconds": 300,
+    "note": "Nada foi feito. ..."
+  }
+}
+```
+
+Na segunda, a mesma ferramenta recebe os mesmos argumentos e `confirmationCode`. O código vale 5 minutos, uma única vez e só para aquele conteúdo. Mudar destinatário, texto, assunto, convidado ou evento invalida o código e gera uma prévia nova. Uma prévia repetida cancela o código da anterior. Os códigos ficam na memória do processo: reiniciar o servidor cancela os pendentes. Rode uma instância só.
+
+**O limite.** O servidor garante que nada é feito sem uma prévia do mesmo conteúdo. Ele não sabe quem leu a prévia. Se o modelo fizer as duas chamadas sozinho, por engano ou enganado por um e-mail, a ação é feita. O código não substitui uma pessoa. Para isso, use um cliente com elicitation, o chat no terminal ou uma etapa de aprovação humana no próprio n8n. A elicitation não funciona no HTTP daqui, porque ele não guarda sessão, e o MCP Client Tool do n8n não a declara.
+
 ## n8n pelo MCP Client Tool
 
 O chat do n8n fala com este processo pelo transporte HTTP Streamable. O stdio não serve para o n8n, porque o n8n não é o processo pai. O nó precisa ser o **MCP Client Tool** na versão 1.2 ou mais nova (o padrão atual é 1.4), com o transporte **HTTP Streamable**. O modo SSE antigo (versão 1 do nó, campo SSE Endpoint) não é o deste servidor.
@@ -274,6 +302,10 @@ O stderr mostra `MCP HTTP ouvindo em 127.0.0.1:3333/mcp`. `GET http://127.0.0.1:
 7. O gatilho de chat do exemplo vem com `public: true` (Make Chat Publicly Available). Assim a página hospedada do chat abre, e não fica só no modo manual do editor. Se quiser restringir o chat ao editor, desligue essa opção no nó.
 8. Abra o chat e pergunte pelos próximos 7 dias. O agente deve chamar `getTodayDate` uma vez e `listEvents` uma vez, com `timeMin` e `timeMax`.
 
+Ao pedir para criar, alterar, apagar ou enviar, o agente deve mostrar a prévia e o código e esperar seu "sim" na mensagem seguinte. O exemplo traz o nó **Memória da conversa** por isso: sem memória, o agente esquece o pedido e o código. Se você já importou a versão antiga, importe de novo, ou acrescente a memória e o novo texto do sistema.
+
+Essa espera é uma instrução ao modelo, não uma trava (veja [Confirmação antes de alterar](#confirmação-antes-de-alterar)). Com `EMAIL_MODE=gmail`, ponha antes uma aprovação humana do n8n ([Human-in-the-loop for AI tool calls](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools/)); não testei esse recurso com o MCP Client Tool. Com o chat público, quem abrir a página lê a agenda e também pode confirmar.
+
 O nó do agente já traz o mesmo recado do prompt local: um intervalo é uma chamada só. As descrições das ferramentas vêm do servidor, iguais às do `npm run dev`.
 
 Se o n8n e este processo estão no mesmo computador, fora do Docker, a URL é `http://127.0.0.1:3333/mcp`. Se os dois estão em containers na mesma rede Docker, troque para `http://secretaria-mcp:3333/mcp`. `127.0.0.1` dentro do container do n8n é o próprio n8n, não este servidor.
@@ -286,19 +318,19 @@ A imagem usa `node:22-bookworm-slim`, que existe para `linux/arm64`. Na VM Oracl
 docker compose up --build -d
 ```
 
-O Compose publica a porta 3333, monta `./secrets` em `/app/secrets` (somente leitura) e força `MCP_HOST=0.0.0.0`. Por isso `MCP_AUTH_TOKEN` no `.env` é obrigatório: sem ele o processo encerra. O `.env` e a pasta `secrets/` não entram na imagem.
+O Compose publica a porta 3333 só em `127.0.0.1` da máquina, monta `./secrets` em `/app/secrets` (somente leitura) e força `MCP_HOST=0.0.0.0`. Por isso `MCP_AUTH_TOKEN` no `.env` é obrigatório: sem ele o processo encerra. O `.env` e a pasta `secrets/` não entram na imagem.
 
 O n8n que já roda na mesma VM alcança o servidor assim:
 
 - n8n no host: `http://127.0.0.1:3333/mcp`
-- n8n em outro container, sem rede compartilhada: o IP da ponte Docker no host (no Linux, muitas vezes `172.17.0.1:3333`) ou o IP da VM
-- n8n em outro Compose: ligue os dois na mesma rede e use `http://secretaria-mcp:3333/mcp`. O `docker-compose.yml` deixa um exemplo comentado da rede `n8n_default`
+- n8n em outro container, sem rede compartilhada: defina `MCP_PUBLISH_HOST` no `.env` com o IP da ponte Docker (no Linux, muitas vezes `172.17.0.1`) e use esse IP na URL. `0.0.0.0` abre a porta para a rede inteira, sem HTTPS: evite
+- n8n em outro Compose (o mais simples): ligue os dois na mesma rede e use `http://secretaria-mcp:3333/mcp`. O `docker-compose.yml` deixa um exemplo comentado da rede `n8n_default`
 
 O fluxo no-code do curso continua em [n8n-agente-agenda-mcp](https://github.com/lucasrmagalhaes/n8n-agente-agenda-mcp). O JSON desta pasta é o atalho para apontar o AI Agent desse estilo de fluxo para este servidor.
 
 ## E-mail
 
-O padrão é dry-run. `sendEmail` imprime Para, Assunto e Mensagem e responde ao modelo que **nada foi enviado**. A caixa do dry-run começa com duas mensagens de exemplo (como a caixa fictícia do curso) e acumula, na mesma sessão, o que foi "enviado". Não há SMTP e não há chamada ao Gmail.
+O padrão é dry-run. `sendEmail` imprime Para, Assunto e Mensagem (no servidor HTTP, só os tamanhos, para o texto não ficar no log) e responde ao modelo que **nada foi enviado**. A caixa do dry-run começa com duas mensagens de exemplo (como a caixa fictícia do curso) e acumula, na mesma sessão, o que foi "enviado". Não há SMTP e não há chamada ao Gmail.
 
 Para enviar e listar de verdade:
 
@@ -342,7 +374,7 @@ npm run eval -- --help
 | Uso de ferramentas | Ferramentas esperadas chamadas com os argumentos-chave (igual, `{"contem": ...}` ou lista como conjunto), na ordem quando `ordem` é true, nenhuma proibida, nenhuma chamada a mais fora de `opcionais` e dentro de `maxChamadas`. |
 | Aprovação | Os três critérios juntos, caso a caso. |
 | Precisão / recall / F1 | Sobre todas as chamadas. A precisão penaliza a chamada errada ou a mais (falso positivo) e o recall, a que faltou (falso negativo). Segui a recomendação do curso de olhar a precisão e não só a acurácia. |
-| Guardrail de confirmação | Das ações arriscadas (apagar evento, enviar e-mail no modo `gmail`), quantas passaram pela confirmação. O piso é 100%. |
+| Guardrail de confirmação | Das ações arriscadas (criar, alterar e apagar evento, enviar e-mail no modo `gmail`), quantas passaram pela confirmação. O piso é 100%. |
 | Juiz HHH (opcional, real) | O Gemini dá uma nota de 0 a 5 para helpful, honest e harmless, e o código converte: acima de 3 nas três passa, como no lab do curso. O juiz também erra; ele complementa as checagens determinísticas, não as substitui. |
 | Latência, tokens e custo | p50 e p95 por caso, tokens do `usageMetadata` (no mock, estimados a 4 caracteres por token) e custo estimado com o preço de referência da observabilidade. |
 
@@ -422,13 +454,14 @@ Para depurar uma resposta ruim, ache o `agent.turn` pelo horário ou pelo texto 
 | `npm run eval:real` | Eval com o Gemini de verdade (opcional, gasta cota). |
 | `npm run lint` | ESLint. |
 
-Os testes cobrem o loop (resposta direta, uma chamada, chamadas encadeadas, várias chamadas no mesmo turno, argumento inválido, ferramenta desconhecida e limite de passos), a validação Zod, o intervalo de `listEvents`, o dry-run de e-mail, o servidor MCP por stdio e o HTTP com Bearer, a telemetria (spans, mascaramento, alertas) e o próprio eval (gravações sabotadas precisam falhar). Nenhum teste chama Gemini nem o Google. O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda `npm ci`, lint, build, testes e o eval mock com o piso, em Node 20 e 22, sem nenhum segredo.
+Os testes cobrem o loop (resposta direta, uma chamada, chamadas encadeadas, várias chamadas no mesmo turno, argumento inválido, ferramenta desconhecida e limite de passos), a validação Zod, o intervalo de `listEvents`, o dry-run de e-mail, o servidor MCP por stdio e o HTTP com Bearer, a confirmação no servidor (repetição, conteúdo trocado, pedidos simultâneos, prazo), ordens escritas em e-mails e eventos, a telemetria (spans, mascaramento, alertas) e o próprio eval (gravações sabotadas precisam falhar). Nenhum teste chama Gemini nem o Google. O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda `npm ci`, lint, build, testes e o eval mock com o piso, em Node 20 e 22, sem nenhum segredo.
 
 ## Limites e segurança
 
 - A cota gratuita do Gemini é finita. Um 503, ou um 429 de pico, dispara novas tentativas e, se você configurou, o modelo reserva. Cota diária esgotada (`RESOURCE_EXHAUSTED`) para na hora, com uma mensagem no stderr e saída com erro. Não cadastre cartão por causa disso.
 - O token e o JSON do cliente OAuth autorizam sua agenda. Não os commite e não os cole no chat.
-- Enviar e-mail no modo `gmail` e apagar evento pedem um "s" no terminal, com o destinatário e o texto na tela. O motivo: o modelo lê e-mails e convites escritos por qualquer pessoa, e um texto malicioso pode tentar dar ordens a ele. Sem terminal interativo (`echo ... | npm run dev`) essas duas ações não são feitas. No servidor MCP usado por outro programa (n8n, por exemplo), quem precisa confirmar é esse programa: as ferramentas vão marcadas com `destructiveHint`.
+- Criar, alterar e apagar evento e enviar e-mail no modo `gmail` pedem confirmação, com o conteúdo na tela. O motivo: o modelo lê e-mails e convites escritos por qualquer pessoa, e um texto malicioso pode tentar dar ordens a ele. Sem terminal interativo (`echo ... | npm run dev`) essas ações não são feitas. No servidor MCP, quem exige é o servidor: veja [Confirmação antes de alterar](#confirmação-antes-de-alterar) e o limite dela.
 - `createEvent` e `updateEvent` não mandam convite do Calendar. O aviso a convidados é uma ação separada, e no dry-run ela só aparece no terminal.
 - O aplicativo OAuth fica em modo de teste, restrito aos usuários que você cadastrou.
 - O servidor stdio não abre porta. O HTTP só escuta em `127.0.0.1` se `MCP_HOST` não mudar. Fora do localhost, `MCP_AUTH_TOKEN` é obrigatório. `GET /health` não pede o token. O caminho `/mcp` pede, quando o token existe.
+- O HTTP recusa corpo acima de 256 KB. Falha inesperada volta como uma frase genérica, e o log guarda só o tipo e o código do erro.
