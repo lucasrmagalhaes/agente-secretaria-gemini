@@ -7,6 +7,7 @@ import { loadConfig } from '../config.js';
 import { stderrLogger } from '../log.js';
 import { createAuthProvider } from '../google/auth.js';
 import { createRuntimeTools } from '../tools/build.js';
+import { ServerConfirmation } from './confirmation.js';
 import { createMcpServer } from './register.js';
 import { telemetryFromEnv } from '../observability/telemetry.js';
 
@@ -23,7 +24,7 @@ async function main(): Promise<void> {
     getClient: () => auth.getClient(),
   });
 
-  const server = createMcpServer(registry, telemetry);
+  const server = createMcpServer(registry, new ServerConfirmation(config.emailMode), telemetry);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('MCP server funcionando');

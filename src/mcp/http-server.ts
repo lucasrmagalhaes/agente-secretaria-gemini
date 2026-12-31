@@ -2,12 +2,17 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { describeInternalError } from '../errors.js';
 import {
   assertMcpHttpBind,
   hostnameFromHostHeader,
   isLoopbackHost,
   type McpHttpConfig,
 } from './http-config.js';
+
+/** Folga sobre o maior e-mail aceito (5.000 caracteres). */
+const MAX_BODY_BYTES = 256 * 1024;
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface McpHttpListenOptions extends McpHttpConfig {
   createServer: () => McpServer;
@@ -22,7 +27,7 @@ export async function startMcpHttpServer(options: McpHttpListenOptions): Promise
   assertMcpHttpBind(options);
   const server = http.createServer((req, res) => {
     void handleMcpHttpRequest(req, res, options).catch((error: unknown) => {
-      console.error(error instanceof Error ? error.message : error);
+      console.error(`Erro interno no servidor HTTP: ${describeInternalError(error)}`);
       if (!res.headersSent) {
         endJson(req, res, 500, {
           jsonrpc: '2.0',
@@ -33,6 +38,9 @@ export async function startMcpHttpServer(options: McpHttpListenOptions): Promise
     });
   });
 
+  // Só o tempo para receber o pedido. A resposta pode demorar mais.
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => {
       server.off('error', onError);
@@ -42,7 +50,7 @@ export async function startMcpHttpServer(options: McpHttpListenOptions): Promise
     server.listen(options.port, options.host, () => {
       server.off('error', onError);
       server.on('error', (error) => {
-        console.error(error instanceof Error ? error.message : error);
+        console.error(`Erro interno no servidor HTTP: ${describeInternalError(error)}`);
       });
       resolve();
     });
@@ -125,6 +133,7 @@ async function handleMcpHttpRequest(
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
+    maxRequestBodySize: MAX_BODY_BYTES,
   });
   res.on('close', () => {
     void transport.close();

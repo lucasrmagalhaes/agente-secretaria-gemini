@@ -9,7 +9,7 @@
 export type ContentMode = 'none' | 'masked' | 'full';
 
 const EMAIL_PATTERN = /([A-Za-z0-9._%+-])([A-Za-z0-9._%+-]*)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
-const SECRET_KEY = /(api[_-]?key|token|secret|senha|password|authorization|credential|cookie)/i;
+const SECRET_KEY = /(api[_-]?key|token|secret|senha|password|authorization|credential|cookie|confirmationCode)/i;
 const MAX_STRING = 300;
 
 /** camila@example.com -> c***@example.com. O domínio fica, porque ajuda a depurar e raramente identifica a pessoa. */

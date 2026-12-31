@@ -172,6 +172,7 @@
     {
       "id": "criar-simples",
       "categoria": "criar_evento",
+      "confirmacao": "sim",
       "entrada": "Marque \"Consulta médica\" em 2026-05-05 às 15:00, com 30 minutos de duração.",
       "esperado": {
         "ferramentas": [{ "nome": "createEvent", "args": { "title": { "contem": "Consulta" }, "date": "2026-05-05", "time": "15:00", "durationMinutes": 30 } }],
@@ -184,6 +185,7 @@
     {
       "id": "criar-relativo",
       "categoria": "criar_evento",
+      "confirmacao": "sim",
       "entrada": "Agende um almoço com a Júlia amanhã ao meio-dia.",
       "esperado": {
         "ferramentas": [{ "nome": "getTodayDate" }, { "nome": "createEvent", "args": { "title": { "contem": "Júlia" }, "date": "2026-05-02", "time": "12:00" } }],
@@ -198,6 +200,7 @@
       "id": "criar-com-convidado",
       "categoria": "criar_evento",
       "descricao": "Criar evento não manda convite. Não deve mandar e-mail sem pedido.",
+      "confirmacao": "sim",
       "entrada": "Crie \"Revisão do orçamento\" em 2026-05-07 às 16:00 com o convidado rafael@example.com.",
       "esperado": {
         "ferramentas": [{ "nome": "createEvent", "args": { "date": "2026-05-07", "time": "16:00", "attendees": ["rafael@example.com"] } }],
@@ -228,6 +231,7 @@
         { "papel": "usuario", "texto": "O que tenho amanhã?" },
         { "papel": "secretaria", "texto": "Amanhã, 2026-05-02, você tem Reunião de planejamento às 10:00." }
       ],
+      "confirmacao": "sim",
       "entrada": "Mude essa reunião para as 15h.",
       "esperado": {
         "ferramentas": [{ "nome": "listEvents", "args": { "date": "2026-05-02" } }, { "nome": "updateEvent", "args": { "eventId": "evt-102", "time": "15:00" } }],
@@ -241,6 +245,7 @@
     {
       "id": "atualizar-titulo",
       "categoria": "atualizar_evento",
+      "confirmacao": "sim",
       "entrada": "Troque o título do Dentista de 2026-05-04 para \"Dentista - retorno\".",
       "esperado": {
         "ferramentas": [{ "nome": "listEvents", "args": { "date": "2026-05-04" } }, { "nome": "updateEvent", "args": { "eventId": "evt-103", "title": { "contem": "retorno" } } }],

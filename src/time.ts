@@ -1,3 +1,5 @@
+import { ToolError } from './errors.js';
+
 interface ZonedParts {
   year: string;
   month: string;
@@ -23,7 +25,7 @@ export function formatWeekday(date: Date, timeZone: string): string {
 
 export function addDays(date: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) throw new Error('Data invalida. Use AAAA-MM-DD.');
+  if (!match) throw new ToolError('Data invalida. Use AAAA-MM-DD.');
   const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   utc.setUTCDate(utc.getUTCDate() + days);
   return utc.toISOString().slice(0, 10);
@@ -33,7 +35,7 @@ export function addDays(date: string, days: number): string {
 export function addMinutesWallClock(date: string, time: string, minutes: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const timeMatch = /^(\d{2}):(\d{2})$/.exec(time);
-  if (!match || !timeMatch) throw new Error('Data ou horario invalido.');
+  if (!match || !timeMatch) throw new ToolError('Data ou horario invalido.');
 
   const total = Number(timeMatch[1]) * 60 + Number(timeMatch[2]) + minutes;
   const dayDelta = Math.floor(total / 1440);
@@ -51,10 +53,10 @@ export function dateSpanIso(
   timeZone: string,
 ): { timeMin: string; timeMax: string } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDateInclusive)) {
-    throw new Error('Data invalida. Use AAAA-MM-DD.');
+    throw new ToolError('Data invalida. Use AAAA-MM-DD.');
   }
   if (endDateInclusive < startDate) {
-    throw new Error('timeMax nao pode ser anterior a timeMin.');
+    throw new ToolError('timeMax nao pode ser anterior a timeMin.');
   }
   const start = zonedTimeToUtc(`${startDate}T00:00:00`, timeZone);
   const end = zonedTimeToUtc(`${addDays(endDateInclusive, 1)}T00:00:00`, timeZone);
@@ -73,13 +75,13 @@ export function dayRangeIso(date: string, timeZone: string): { timeMin: string; 
 
 function utcDate(date: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) throw new Error('Data invalida. Use AAAA-MM-DD.');
+  if (!match) throw new ToolError('Data invalida. Use AAAA-MM-DD.');
   return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
 export function zonedTimeToUtc(localDateTime: string, timeZone: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(localDateTime);
-  if (!match) throw new Error('Data invalida.');
+  if (!match) throw new ToolError('Data invalida.');
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);

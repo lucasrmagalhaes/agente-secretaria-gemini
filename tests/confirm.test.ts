@@ -99,12 +99,26 @@ test('apagar mostra o titulo do evento listado antes e respeita o nao', async ()
   assert.equal(questions[0], 'Apagar o evento "Dentista" (2026-05-04 às 10:00)?');
 });
 
-test('o que so le ou da para desfazer nao pergunta', async () => {
+test('o que so le nao pergunta', async () => {
   const { tools, questions } = setup('gmail', false);
   for (const [name, args] of [['getTodayDate', {}], ['listEmails', {}], ['listEvents', { date: '2026-05-04' }]] as const) {
     assert.equal((await tools.execute(name, args)).ok, true, name);
   }
   assert.deepEqual(questions, []);
+});
+
+test('criar e alterar mostram todos os campos; argumento invalido nem chega a pessoa', async () => {
+  const { tools, questions } = setup('dry-run', false);
+  await tools.execute('createEvent', { title: 'Plano\nConvidados: (nenhum)', date: '2026-05-04', time: '10:00', attendees: ['x@example.com'], description: 'a\nData: 2027-01-01' });
+  assert.equal(
+    questions[0],
+    'Criar este evento?\nTítulo: Plano Convidados: (nenhum)\nData: 2026-05-04\nHorário: 10:00\nConvidados: x@example.com\nDescrição: a\n    Data: 2027-01-01',
+  );
+  await tools.execute('updateEvent', { eventId: 'evt-1', attendees: [] });
+  assert.match(questions[1]!, /^Alterar o evento evt-1 \(título desconhecido.*\)\?\nConvidados: \(nenhum\)$/);
+  const invalid = await tools.execute('createEvent', { title: 'X', date: 'amanhã', time: '10:00' });
+  assert.match(invalid.ok ? '' : invalid.error, /AAAA-MM-DD/);
+  assert.equal(questions.length, 2);
 });
 
 test('texto com caractere de controle nao reescreve a pergunta', async () => {

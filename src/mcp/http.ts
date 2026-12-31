@@ -5,6 +5,7 @@ import { loadConfig } from '../config.js';
 import { stderrLogger } from '../log.js';
 import { createAuthProvider } from '../google/auth.js';
 import { createRuntimeTools } from '../tools/build.js';
+import { ServerConfirmation } from './confirmation.js';
 import { loadMcpHttpConfig } from './http-config.js';
 import { startMcpHttpServer } from './http-server.js';
 import { createMcpServer } from './register.js';
@@ -20,11 +21,13 @@ async function main(): Promise<void> {
     config,
     logger: stderrLogger,
     getClient: () => auth.getClient(),
+    showEmailContent: false,
   });
+  const confirmation = new ServerConfirmation(config.emailMode);
 
   const started = await startMcpHttpServer({
     ...httpConfig,
-    createServer: () => createMcpServer(registry, telemetry),
+    createServer: () => createMcpServer(registry, confirmation, telemetry),
   });
 
   const where = `${httpConfig.host}:${started.port}${httpConfig.path}`;

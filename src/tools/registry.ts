@@ -1,5 +1,6 @@
 import { z, type ZodType } from 'zod';
 import type { FunctionDeclaration } from '@google/genai';
+import { describeInternalError, ToolError } from '../errors.js';
 
 export interface ToolDefinition {
   name: string;
@@ -10,7 +11,12 @@ export interface ToolDefinition {
 
 export type ToolOutcome =
   | { ok: true; data: unknown }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** Tipo e código da falha, só para o log de quem opera. Nunca vai para o modelo nem para o cliente. */
+      internal?: string;
+    };
 
 export function defineTool<T extends ZodType>(tool: {
   name: string;
@@ -36,6 +42,11 @@ export class ToolRegistry {
     }));
   }
 
+  validate(name: string, args: unknown): string | null {
+    const parsed = this.tools.find((item) => item.name === name)?.schema.safeParse(args ?? {});
+    return parsed && !parsed.success ? formatZodError(parsed.error) : null;
+  }
+
   async execute(name: string, args: unknown): Promise<ToolOutcome> {
     const tool = this.tools.find((item) => item.name === name);
     if (!tool) {
@@ -51,8 +62,9 @@ export class ToolRegistry {
       const data = await tool.handler(parsed.data as never);
       return { ok: true, data };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Falha ao executar a ferramenta.';
-      return { ok: false, error: message };
+      const message = error instanceof ToolError ? error.message : 'Falha ao executar a ferramenta.';
+      const expected = error instanceof ToolError && error.cause === undefined;
+      return { ok: false, error: message, ...(expected ? {} : { internal: describeInternalError(error) }) };
     }
   }
 }

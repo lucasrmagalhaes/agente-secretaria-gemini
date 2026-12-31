@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { google } from 'googleapis';
 import type { Credentials } from 'google-auth-library';
+import { ToolError } from '../errors.js';
 import { scopesFor, type AppConfig, type EmailMode } from '../config.js';
 
 export type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
@@ -15,7 +16,7 @@ interface InstalledClient {
 
 export async function createAuthorizedClient(config: AppConfig): Promise<OAuth2Client> {
   if (!config.credentialsPath || !config.tokenPath) {
-    throw new Error(
+    throw new ToolError(
       'Defina GOOGLE_CREDENTIALS_PATH e GOOGLE_TOKEN_PATH no .env. O passo a passo esta no README.',
     );
   }
@@ -85,9 +86,9 @@ async function readOAuthClient(credentialsPath: string): Promise<InstalledClient
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? String(error.code) : '';
     if (code === 'ENOENT') {
-      throw new Error(`Arquivo de credenciais nao encontrado: ${credentialsPath}`, { cause: error });
+      throw new ToolError('Arquivo de credenciais nao encontrado. Confira GOOGLE_CREDENTIALS_PATH.', { cause: error });
     }
-    throw new Error(`Nao foi possivel ler o JSON de credenciais em ${credentialsPath}`, { cause: error });
+    throw new ToolError('Nao foi possivel ler o JSON de credenciais. Confira GOOGLE_CREDENTIALS_PATH.', { cause: error });
   }
 
   const record = isRecord(raw) ? raw : {};
@@ -97,7 +98,7 @@ async function readOAuthClient(credentialsPath: string): Promise<InstalledClient
   const clientId = typeof source.client_id === 'string' ? source.client_id : '';
   const clientSecret = typeof source.client_secret === 'string' ? source.client_secret : '';
   if (!clientId || !clientSecret) {
-    throw new Error(
+    throw new ToolError(
       'JSON de credenciais invalido. Baixe o cliente OAuth do tipo computador no Google Cloud.',
     );
   }
@@ -108,15 +109,15 @@ async function readToken(tokenPath: string): Promise<Credentials> {
   try {
     const parsed = JSON.parse(await fs.readFile(tokenPath, 'utf8')) as Credentials;
     if (!parsed.refresh_token && !parsed.access_token) {
-      throw new Error('Token vazio.');
+      throw new ToolError('Token vazio.');
     }
     return parsed;
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      throw new Error(`Token nao encontrado em ${tokenPath}. Rode npm run auth.`, { cause: error });
+      throw new ToolError('Token nao encontrado. Confira GOOGLE_TOKEN_PATH e rode npm run auth.', { cause: error });
     }
     if (error instanceof Error && error.message === 'Token vazio.') throw error;
-    throw new Error(`Nao foi possivel ler o token em ${tokenPath}. Rode npm run auth de novo.`, { cause: error });
+    throw new ToolError('Nao foi possivel ler o token. Confira GOOGLE_TOKEN_PATH e rode npm run auth de novo.', { cause: error });
   }
 }
 
@@ -125,7 +126,7 @@ function assertScopes(credentials: Credentials, emailMode: EmailMode): void {
   if (granted.size === 0) return;
   const missing = scopesFor(emailMode).filter((scope) => !granted.has(scope));
   if (missing.length === 0) return;
-  throw new Error(
+  throw new ToolError(
     `O token nao tem os escopos: ${missing.join(', ')}. Ajuste EMAIL_MODE e rode npm run auth de novo.`,
   );
 }
