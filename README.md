@@ -299,16 +299,28 @@ O stderr mostra `MCP HTTP ouvindo em 127.0.0.1:3333/mcp`. `GET http://127.0.0.1:
    - Authentication: Bearer Auth
    - Tools to Include: All
 6. Os ids de credencial no JSON são marcadores. Depois de importar, o n8n pede para escolher as credenciais reais. Faça isso nos dois nós.
-7. O gatilho de chat do exemplo vem com `public: true` (Make Chat Publicly Available). Assim a página hospedada do chat abre, e não fica só no modo manual do editor. Se quiser restringir o chat ao editor, desligue essa opção no nó.
-8. Abra o chat e pergunte pelos próximos 7 dias. O agente deve chamar `getTodayDate` uma vez e `listEvents` uma vez, com `timeMin` e `timeMax`.
+7. O chat do exemplo vem fechado (`public: false`): só funciona dentro do editor do n8n. Para usar fora dele, veja [Abrir o chat fora do editor](#abrir-o-chat-fora-do-editor).
+8. No editor, abra o chat e pergunte pelos próximos 7 dias. O agente deve chamar `getTodayDate` uma vez e `listEvents` uma vez, com `timeMin` e `timeMax`.
 
 Ao pedir para criar, alterar, apagar ou enviar, o agente deve mostrar a prévia e o código e esperar seu "sim" na mensagem seguinte. O exemplo traz o nó **Memória da conversa** por isso: sem memória, o agente esquece o pedido e o código. Se você já importou a versão antiga, importe de novo, ou acrescente a memória e o novo texto do sistema.
 
-Essa espera é uma instrução ao modelo, não uma trava (veja [Confirmação antes de alterar](#confirmação-antes-de-alterar)). Com `EMAIL_MODE=gmail`, ponha antes uma aprovação humana do n8n ([Human-in-the-loop for AI tool calls](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools/)); não testei esse recurso com o MCP Client Tool. Com o chat público, quem abrir a página lê a agenda e também pode confirmar.
+Essa espera é uma instrução ao modelo, não uma trava (veja [Confirmação antes de alterar](#confirmação-antes-de-alterar)). Com `EMAIL_MODE=gmail`, ponha antes uma aprovação humana do n8n ([Human-in-the-loop for AI tool calls](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools/)); não testei esse recurso com o MCP Client Tool.
 
 O nó do agente já traz o mesmo recado do prompt local: um intervalo é uma chamada só. As descrições das ferramentas vêm do servidor, iguais às do `npm run dev`.
 
 Se o n8n e este processo estão no mesmo computador, fora do Docker, a URL é `http://127.0.0.1:3333/mcp`. Se os dois estão em containers na mesma rede Docker, troque para `http://secretaria-mcp:3333/mcp`. `127.0.0.1` dentro do container do n8n é o próprio n8n, não este servidor.
+
+### Abrir o chat fora do editor
+
+**O risco:** quem abrir a página conversa com a sua secretária. Essa pessoa lê sua agenda e, no modo `gmail`, seus e-mails. Também pode pedir e confirmar ações: criar, alterar e apagar eventos e enviar e-mail em seu nome. O código de confirmação não protege disso, porque aparece para quem está no chat. O endereço da página não é senha.
+
+Se ainda assim precisar:
+
+1. No nó **When chat message received**, ligue **Make Chat Publicly Available**.
+2. Em **Authentication**, escolha **n8n User Auth** (exige login no n8n) ou **Basic Auth**. Confira esse campo sempre que ligar a opção: o padrão do n8n é **None**, sem senha.
+3. Ative o fluxo e abra o endereço do chat numa janela anônima. Ele precisa pedir o login. Se não pedir, desligue.
+
+Quem importou a versão antiga deste exemplo está com o chat público e sem senha: desligue a opção no nó. `npm test` confere que o exemplo continua fechado.
 
 ### Docker na VM ARM
 
